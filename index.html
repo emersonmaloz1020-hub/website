@@ -799,7 +799,7 @@ dash.loader('bd', {
 
 /* ---------- Fuente: BD Alterna, totales de flota por mes ---------- */
 dash.loader('mtbf', {
-  description: 'Lee el extracto de BD Alterna: un bloque por mes (fila «Mes AAAA-MM» con los títulos de la pestaña del mes y fila «Total»). Toma la primera columna llamada % Disp., MTBF, Cant. Eventos (Según MTBF), Hrs. Oper. y Hrs. Programadas, convierte cada número según su propio formato (1.602,20 o 1,602.20) y omite los meses cuya pestaña aún no existe (#REF!).',
+  description: 'Lee el extracto de BD Alterna: un bloque por mes (fila «Mes AAAA-MM» con los títulos de la pestaña del mes y fila «Total»). Toma la primera columna llamada % Disp. (o Disponibilidad), MTBF, Cant. Eventos (Según MTBF) (o Cant. (Según MTBF)), Hrs. Oper. (o Horas Operacion) y Hrs. Programadas (o Horas Programadas), convierte cada número según su propio formato (1.602,20 o 1,602.20) y omite los meses cuya pestaña aún no existe (#REF!).',
   fn: ({ answer }) => {
     const a = typeof answer === 'string' ? JSON.parse(answer) : answer;
     if (!a || typeof a.content !== 'string') throw new Error('Google Drive no devolvió el contenido del extracto de BD Alterna.');
@@ -839,12 +839,14 @@ dash.loader('mtbf', {
       const n = Number(t);
       return pct ? n / 100 : n;
     };
+    // Desde octubre de 2026 las pestañas mensuales de BD Alterna cambiaron algunos títulos:
+    // se acepta el título anterior o el nuevo, y se toma la primera columna que tenga cualquiera de ellos.
     const campos = [
-      ['% Disp.', '% Disp.'],
-      ['MTBF', 'MTBF'],
-      ['Eventos MTBF', 'Cant. Eventos (Según MTBF)'],
-      ['Hrs. Oper.', 'Hrs. Oper.'],
-      ['Hrs. Programadas', 'Hrs. Programadas'],
+      ['% Disp.', ['% Disp.', 'Disponibilidad']],
+      ['MTBF', ['MTBF']],
+      ['Eventos MTBF', ['Cant. Eventos (Según MTBF)', 'Cant. (Según MTBF)']],
+      ['Hrs. Oper.', ['Hrs. Oper.', 'Horas Operacion', 'Horas Operación']],
+      ['Hrs. Programadas', ['Hrs. Programadas', 'Horas Programadas']],
     ];
     const norm = (s) => String(s == null ? '' : s).replace(/\s+/g, ' ').trim().toLowerCase();
     const rows = [];
@@ -855,8 +857,9 @@ dash.loader('mtbf', {
       if (/^#/.test(String(f[1] || '').trim()) || norm(tot[1]) !== 'total') { return; }
       const cab = f.map(norm);
       const r = { Mes: m[1] };
-      campos.forEach(([k, titulo]) => {
-        const j = cab.indexOf(norm(titulo));
+      campos.forEach(([k, titulos]) => {
+        const pos = titulos.map((t) => cab.indexOf(norm(t))).filter((x) => x >= 0);
+        const j = pos.length ? Math.min.apply(null, pos) : -1;
         r[k] = j >= 0 ? numero(tot[j]) : null;
       });
       if (r['Hrs. Programadas'] > 0 && r['Hrs. Oper.'] != null && r['Eventos MTBF'] != null) rows.push(r);
